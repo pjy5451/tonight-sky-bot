@@ -16,7 +16,7 @@ const CSP = [
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src https://fonts.gstatic.com",
   "img-src 'self' data:",
-  "connect-src 'self'",
+  "connect-src 'self' https://api.open-meteo.com https://services.swpc.noaa.gov",
   "frame-ancestors 'none'",
   "base-uri 'self'",
   "form-action 'self'",
@@ -102,6 +102,10 @@ describe("security headers", () => {
         expect(FONT_HOSTS.has(new URL(href).host)).toBe(true);
         continue;
       }
+      if (rel.toLowerCase() === "canonical") {
+        expect(href).toBe("https://argonova.pages.dev");
+        continue;
+      }
       expect(href.startsWith("http://") || href.startsWith("https://")).toBe(false);
     }
 
@@ -125,7 +129,7 @@ describe("security headers", () => {
     const styleSource = readText(join(ROOT, "src/styles.css"));
     expect(styleSource.includes("url(")).toBe(false);
 
-    const browserSource = ["app.ts", "globe-view.ts", "earth-textures.ts", "launches.ts", "main.ts", "sky.ts", "satellites.ts", "meteors.ts", "location.ts", "sources.ts"]
+    const browserSource = ["app.ts", "conditions.ts", "globe-view.ts", "earth-textures.ts", "launches.ts", "main.ts", "sky.ts", "satellites.ts", "meteors.ts", "location.ts", "sources.ts"]
       .map((name) => readText(join(ROOT, "src", name)))
       .join("\n");
     for (const host of ["unpkg.com", "jsdelivr.net", "cdnjs.cloudflare.com"]) {
@@ -148,7 +152,15 @@ describe("security headers", () => {
       expectHeaders(builtHeaders);
 
       const builtHtml = readText(join(outDir, "index.html"));
-      const builtUrls = [...builtHtml.matchAll(/https?:\/\/[^"'>\s]+/g)].map((match) => match[0]);
+      const jsonLd = [
+        ...builtHtml.matchAll(
+          /<script\b[^>]*type=["']application\/ld\+json["'][^>]*>[\s\S]*?<\/script>/gi,
+        ),
+      ];
+      expect(jsonLd).toHaveLength(1);
+      expect(jsonLd[0]?.[0].includes("src=")).toBe(false);
+      const pageHtml = builtHtml.replace(jsonLd[0]?.[0] ?? "", "");
+      const builtUrls = [...pageHtml.matchAll(/https?:\/\/[^"'>\s]+/g)].map((match) => match[0]);
       const builtHosts = new Set(builtUrls.map((url) => new URL(url).host));
       expect([...builtHosts].sort()).toEqual(
         ["argonova.pages.dev", "fonts.googleapis.com", "fonts.gstatic.com"].sort(),

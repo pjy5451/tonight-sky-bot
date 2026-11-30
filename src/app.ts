@@ -1,4 +1,15 @@
 import { formatShortOffset } from "./clock";
+import { matchingCities, parseCities, type CityRecord } from "./cities";
+import {
+  FORECAST_RANGE_KM,
+  distanceKm,
+  formatKp,
+  formatVisibilityKm,
+  loadObservingConditions,
+  nearestRegion,
+  readConditionsCache,
+  type ConditionsResult,
+} from "./conditions";
 import {
   FILTER_GROUPS,
   countryMessageKey,
@@ -95,6 +106,7 @@ import {
   upcomingIssPasses,
   type IssPass,
 } from "./iss-passes";
+import { predictStationTransits, type IssTransit } from "./iss-transits";
 import { createSkyMap, parseStarCatalog, type StarCatalog } from "./sky-map";
 import { formatMeteorDday, nextMeteorShower } from "./meteors";
 import { dataSourceFooter, staleDataNotice } from "./sources";
@@ -124,6 +136,8 @@ type Tab = {
 const BRAND_NAME = "Argonova";
 
 let locale: Locale = "ko";
+let conditionsGeneration = 0;
+let conditionsAbort: AbortController | null = null;
 const skyMaps = new WeakMap<HTMLElement, ReturnType<typeof createSkyMap>>();
 let starCatalog: StarCatalog | null = null;
 let starStatus: "loading" | "ready" | "error" = "loading";
@@ -455,6 +469,140 @@ function setSummaryMoon(text: string): void {
   if (summary) {
     summary.textContent = text;
   }
+}
+
+function setSummaryConditions(index: string, cloud: string): void {
+  const indexNode = document.getElementById("summary-index");
+  const cloudNode = document.getElementById("summary-cloud");
+  if (indexNode) {
+    indexNode.textContent = index;
+  }
+  if (cloudNode) {
+    cloudNode.textContent = cloud;
+  }
+}
+
+function conditionsPlaceLabel(regionId: string): string {
+  const key = regionShortKey(regionId);
+  return key ? tr(key) : "";
+}
+
+function paintConditions(panel: HTMLElement, regionId: string | null, result: ConditionsResult | null): void {
+  const label = panel.querySelector("#conditions-label");
+  const error = panel.querySelector("#conditions-error");
+  const rows = panel.querySelector("#conditions-rows");
+  if (!(label instanceof HTMLElement) || !(error instanceof HTMLElement) || !(rows instanceof HTMLElement)) {
+    return;
+  }
+
+  if (regionId) {
+    bindText(label, "conditionsPlace", { place: conditionsPlaceLabel(regionId) });
+  } else {
+    bindText(label, "conditionsTitle");
+  }
+
+  const failed = result !== null && !result.ok && result.reason === "request";
+  if (failed) {
+    rows.hidden = true;
+    error.hidden = false;
+    bindText(error, "conditionsError");
+    setSummaryConditions("—", "—");
+    return;
+  }
+
+  rows.hidden = false;
+  error.hidden = true;
+  error.textContent = "";
+  delete error.dataset.i18n;
+
+  const success = result !== null && result.ok ? result : null;
+  setConditionsValue(panel, "#conditions-index", success ? String(success.index) : "—");
+  setConditionsValue(panel, "#conditions-cloud", success ? `${success.cloudPercent}%` : "—");
+  setConditionsValue(
+    panel,
+    "#conditions-visibility",
+    success ? `${formatVisibilityKm(success.visibilityKm)} km` : "—",
+  );
+  setConditionsValue(panel, "#conditions-humidity", success ? `${success.humidityPercent}%` : "—");
+  setConditionsValue(panel, "#conditions-kp", success ? formatKp(success.kp) : "—");
+  setSummaryConditions(
+    success ? String(success.index) : "—",
+    success ? `${success.cloudPercent}%` : "—",
+  );
+}
+
+function setConditionsValue(panel: HTMLElement, selector: string, text: string): void {
+  const node = panel.querySelector(selector);
+  if (node) {
+    node.textContent = text;
+  }
+}
+
+function clearConditions(panel: HTMLElement): void {
+  conditionsAbort?.abort();
+  conditionsGeneration += 1;
+  paintConditions(panel, null, null);
+}
+
+function paintConditionsOutOfRange(panel: HTMLElement): void {
+  const label = panel.querySelector("#conditions-label");
+  const error = panel.querySelector("#conditions-error");
+  const rows = panel.querySelector("#conditions-rows");
+  if (!(label instanceof HTMLElement) || !(error instanceof HTMLElement) || !(rows instanceof HTMLElement)) {
+    return;
+  }
+
+  bindText(label, "conditionsTitle");
+  rows.hidden = true;
+  error.hidden = false;
+  bindText(error, "conditionsOutOfRange");
+  setConditionsValue(panel, "#conditions-index", "—");
+  setConditionsValue(panel, "#conditions-cloud", "—");
+  setConditionsValue(panel, "#conditions-visibility", "—");
+  setConditionsValue(panel, "#conditions-humidity", "—");
+  setConditionsValue(panel, "#conditions-kp", "—");
+  setSummaryConditions("—", "—");
+}
+
+function refreshConditions(
+  panel: HTMLElement,
+  place: { latitude: number; longitude: number },
+  sunset: Date | null,
+  moonIllumination: number,
+  date: Date,
+): void {
+  conditionsAbort?.abort();
+  const controller = new AbortController();
+  conditionsAbort = controller;
+  const generation = ++conditionsGeneration;
+  const region = nearestRegion(place.latitude, place.longitude);
+  if (!region || !sunset) {
+    paintConditions(panel, region?.id ?? null, null);
+    return;
+  }
+
+  if (distanceKm(place.latitude, place.longitude, region.latitude, region.longitude) > FORECAST_RANGE_KM) {
+    paintConditionsOutOfRange(panel);
+    return;
+  }
+
+  const cached = readConditionsCache(localStorage, region.id, date);
+  paintConditions(panel, region.id, cached);
+
+  void loadObservingConditions({
+    latitude: place.latitude,
+    longitude: place.longitude,
+    sunset,
+    moonIllumination,
+    now: date,
+    store: localStorage,
+    signal: controller.signal,
+  }).then((result) => {
+    if (generation !== conditionsGeneration || !panel.isConnected) {
+      return;
+    }
+    paintConditions(panel, result.region?.id ?? region.id, result);
+  });
 }
 
 function clearTonightNumbers(panel: HTMLElement): void {
@@ -854,6 +1002,76 @@ function renderIssPassCard(panel: HTMLElement, date: Date, issLoad: IssOrbitLoad
   divider.hidden = passes.length < 2;
 }
 
+type TransitCache = {
+  key: string;
+  events: IssTransit[];
+};
+
+let transitCache: TransitCache = { key: "", events: [] };
+
+function renderIssTransits(panel: HTMLElement, date: Date, issLoad: IssOrbitLoad): void {
+  const empty = panel.querySelector("#iss-transit-empty");
+  const list = panel.querySelector("#iss-transit-list");
+  if (!(empty instanceof HTMLElement) || !(list instanceof HTMLElement)) {
+    return;
+  }
+
+  const showEmpty = () => {
+    list.replaceChildren();
+    delete empty.dataset.i18n;
+    empty.hidden = false;
+    empty.textContent = tr("issTransitNone");
+  };
+
+  if (Number.isNaN(date.getTime())) {
+    showEmpty();
+    return;
+  }
+
+  const location = loadLocation(localStorage);
+  const station = issLoad.state === "ready" ? issLoad.station : null;
+  if (!location || !station || station.noradId !== ISS_NORAD_CATALOG_ID) {
+    showEmpty();
+    return;
+  }
+
+  const minute = Math.floor(date.getTime() / 60_000);
+  const key = [station.noradId, station.omm.EPOCH, location.latitude, location.longitude, minute].join("|");
+  if (transitCache.key !== key) {
+    transitCache = {
+      key,
+      events: predictStationTransits(
+        station,
+        { latitude: location.latitude, longitude: location.longitude, heightMeters: 0 },
+        date,
+        new Date(date.getTime() + ISS_PASS_HORIZON_MS),
+      ),
+    };
+  }
+
+  if (transitCache.events.length === 0) {
+    showEmpty();
+    return;
+  }
+
+  delete empty.dataset.i18n;
+  empty.hidden = true;
+  empty.textContent = "";
+  list.replaceChildren();
+  for (const event of transitCache.events) {
+    const row = document.createElement("div");
+    row.className = "iss-transit-row";
+    const body = document.createElement("span");
+    body.className = "iss-transit-body";
+    body.textContent = tr(event.body === "sun" ? "issTransitSun" : "issTransitMoon");
+    const time = document.createElement("span");
+    time.className = "iss-transit-time";
+    time.textContent = formatKstTime(event.time);
+    row.append(body, time);
+    list.append(row);
+  }
+}
+
 function skyIssTrack(
   date: Date,
   issLoad: IssOrbitLoad,
@@ -878,6 +1096,7 @@ function skyIssTrack(
 
 function fillTonightPanel(panel: HTMLElement, date: Date, issLoad: IssOrbitLoad): void {
   renderIssPassCard(panel, date, issLoad);
+  renderIssTransits(panel, date, issLoad);
   const locationForMap = loadLocation(localStorage);
   skyMaps.get(panel)?.update({
     locale,
@@ -902,6 +1121,7 @@ function fillTonightPanel(panel: HTMLElement, date: Date, issLoad: IssOrbitLoad)
     }
     clearTonightNumbers(panel);
     clearTimeline(panel, "tonightCalcError");
+    clearConditions(panel);
     setTonightStatus(panel, tr("tonightCalcError"));
     return;
   }
@@ -941,6 +1161,7 @@ function fillTonightPanel(panel: HTMLElement, date: Date, issLoad: IssOrbitLoad)
     planetEmpty.textContent = tr("chooseLocationSky");
     planetTime.textContent = "";
     clearTimeline(panel, "timelineChoose");
+    clearConditions(panel);
     setTonightStatus(panel, null);
     return;
   }
@@ -958,6 +1179,7 @@ function fillTonightPanel(panel: HTMLElement, date: Date, issLoad: IssOrbitLoad)
     planetTime.textContent = formatKstTime(sky.planetTime);
     planetEmpty.hidden = sky.planets.length > 0;
     planetEmpty.textContent = sky.planets.length > 0 ? "" : tr("noPlanets");
+    refreshConditions(panel, location, sky.sunset, sky.moonIllumination, date);
     setTonightStatus(panel, null);
     try {
       const iss = tonightIssPasses(issLoad, location, date);
@@ -969,8 +1191,58 @@ function fillTonightPanel(panel: HTMLElement, date: Date, issLoad: IssOrbitLoad)
   } catch {
     clearTonightNumbers(panel);
     clearTimeline(panel, "tonightCalcError");
+    clearConditions(panel);
     setTonightStatus(panel, tr("tonightCalcError"));
   }
+}
+
+function createConditionsRow(
+  labelKey: MessageKey,
+  valueId: string,
+  valueClass: string,
+  summary: boolean,
+): HTMLElement {
+  const row = document.createElement("div");
+  row.className = summary ? "conditions-row conditions-row-summary" : "conditions-row";
+  const label = document.createElement("span");
+  label.className = "conditions-row-label";
+  bindText(label, labelKey);
+  const value = document.createElement("span");
+  value.id = valueId;
+  value.className = valueClass ? `conditions-row-value ${valueClass}` : "conditions-row-value";
+  value.textContent = "—";
+  row.append(label, value);
+  return row;
+}
+
+function createConditionsCard(): HTMLElement {
+  const card = createCard("card conditions-card");
+  card.id = "conditions-card";
+
+  const label = document.createElement("span");
+  label.id = "conditions-label";
+  label.className = "stat-label";
+  bindText(label, "conditionsTitle");
+
+  const error = document.createElement("p");
+  error.id = "conditions-error";
+  error.className = "pending";
+  error.setAttribute("role", "alert");
+  error.hidden = true;
+
+  const rows = document.createElement("div");
+  rows.id = "conditions-rows";
+  rows.append(
+    createConditionsRow("conditionsIndex", "conditions-index", "is-amber", true),
+    createConditionsRow("conditionsCloud", "conditions-cloud", "", true),
+    createConditionsRow("conditionsVisibility", "conditions-visibility", "", false),
+    createConditionsRow("conditionsHumidity", "conditions-humidity", "", false),
+    createConditionsRow("conditionsKp", "conditions-kp", "is-cyan", false),
+  );
+
+  card.append(label, error, rows);
+  card.setAttribute("aria-labelledby", "conditions-label");
+  return card;
 }
 
 function createTonightPanel(tab: Tab): HTMLElement {
@@ -1066,6 +1338,19 @@ function createTonightPanel(tab: Tab): HTMLElement {
 
   iss.append(issHead, issMain, issDivider, issList, issNote);
 
+  const transits = createCard("card");
+  transits.id = "iss-transit-card";
+  const transitTitle = createBoundTitle("issTransit");
+  transitTitle.id = "iss-transit-title";
+  const transitList = document.createElement("div");
+  transitList.id = "iss-transit-list";
+  transitList.className = "iss-transit-list";
+  const transitEmpty = document.createElement("p");
+  transitEmpty.id = "iss-transit-empty";
+  transitEmpty.className = "pending";
+  transitEmpty.setAttribute("role", "status");
+  transits.append(transitTitle, transitList, transitEmpty);
+
   const planets = createCard("card");
   const planetHead = document.createElement("div");
   planetHead.className = "planet-head";
@@ -1131,9 +1416,11 @@ function createTonightPanel(tab: Tab): HTMLElement {
   meteorDday.textContent = "—";
   meteor.append(meteorCopy, meteorDday);
 
+  const conditions = createConditionsCard();
+
   const board = document.createElement("div");
   board.className = "board";
-  board.append(skyMap.element, timeline, stats, iss, planets, meteor);
+  board.append(skyMap.element, timeline, stats, iss, transits, planets, meteor, conditions);
 
   panel.append(status, board);
   return panel;
@@ -2473,14 +2760,25 @@ function locationDisplay(stored: StoredLocation): string {
   return key ? tr(key) : stored.label;
 }
 
+function syncOpenGraphLocale(next: Locale): void {
+  const tag = document.querySelector('meta[property="og:locale"]');
+  if (!(tag instanceof HTMLMetaElement)) {
+    return;
+  }
+  tag.setAttribute("content", next === "en" ? "en_US" : "ko_KR");
+}
+
 export function createApp(options: AppOptions = {}): HTMLElement {
+  transitCache = { key: "", events: [] };
   locale = resolveLanguage(localStorage, navigator.language || "");
   document.documentElement.lang = locale;
+  syncOpenGraphLocale(locale);
   const generation = ++starGeneration;
   starCatalog = null;
   starStatus = "loading";
 
   const now = () => options.now?.() ?? new Date();
+  const readJson = createLocalJsonReader();
   document.title = BRAND_NAME;
 
   const root = document.createElement("div");
@@ -2517,6 +2815,28 @@ export function createApp(options: AppOptions = {}): HTMLElement {
   deskStats.className = "desk-stats";
   deskStats.hidden = true;
 
+  const indexStat = document.createElement("div");
+  indexStat.className = "desk-stat";
+  const indexStatLabel = document.createElement("span");
+  indexStatLabel.className = "stat-label";
+  bindText(indexStatLabel, "conditionsIndex");
+  const indexStatValue = document.createElement("span");
+  indexStatValue.id = "summary-index";
+  indexStatValue.className = "desk-stat-value is-amber";
+  indexStatValue.textContent = "—";
+  indexStat.append(indexStatLabel, indexStatValue);
+
+  const cloudStat = document.createElement("div");
+  cloudStat.className = "desk-stat";
+  const cloudStatLabel = document.createElement("span");
+  cloudStatLabel.className = "stat-label";
+  bindText(cloudStatLabel, "conditionsCloud");
+  const cloudStatValue = document.createElement("span");
+  cloudStatValue.id = "summary-cloud";
+  cloudStatValue.className = "desk-stat-value";
+  cloudStatValue.textContent = "—";
+  cloudStat.append(cloudStatLabel, cloudStatValue);
+
   const moonStat = document.createElement("div");
   moonStat.className = "desk-stat";
   const moonStatLabel = document.createElement("span");
@@ -2531,7 +2851,7 @@ export function createApp(options: AppOptions = {}): HTMLElement {
   const trackedSlot = document.createElement("div");
   trackedSlot.id = "tracked-slot";
   trackedSlot.className = "desk-stat";
-  deskStats.append(moonStat, trackedSlot);
+  deskStats.append(indexStat, cloudStat, moonStat, trackedSlot);
 
   const heroActions = document.createElement("div");
   heroActions.className = "hero-actions";
@@ -2594,6 +2914,23 @@ export function createApp(options: AppOptions = {}): HTMLElement {
   error.role = "alert";
   error.hidden = true;
 
+  const citySearchLabel = document.createElement("label");
+  citySearchLabel.className = "stat-label";
+  citySearchLabel.htmlFor = "city-search";
+  bindText(citySearchLabel, "citySearch");
+
+  const citySearch = document.createElement("input");
+  citySearch.id = "city-search";
+  citySearch.className = "city-search";
+  citySearch.type = "search";
+  citySearch.autocomplete = "off";
+  citySearch.spellcheck = false;
+  bindAria(citySearch, "citySearch");
+
+  const cityResults = document.createElement("ul");
+  cityResults.id = "city-results";
+  cityResults.className = "region-list";
+
   const regionList = document.createElement("ul");
   regionList.className = "region-list";
 
@@ -2618,7 +2955,7 @@ export function createApp(options: AppOptions = {}): HTMLElement {
     regionButtons.set(region.id, button);
   }
 
-  dialogCard.append(dialogHeader, help, useCurrentButton, error, regionList);
+  dialogCard.append(dialogHeader, help, useCurrentButton, error, citySearchLabel, citySearch, cityResults, regionList);
   dialog.append(dialogCard);
 
   const setLocationLabel = () => {
@@ -2680,6 +3017,42 @@ export function createApp(options: AppOptions = {}): HTMLElement {
     closeDialog();
     refreshTonight();
   };
+
+  let cityCatalog: CityRecord[] = [];
+
+  const renderCityResults = () => {
+    cityResults.replaceChildren();
+    for (const city of matchingCities(cityCatalog, citySearch.value)) {
+      const item = document.createElement("li");
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "region-button";
+      button.textContent = city.asciiname;
+      button.addEventListener("click", () => {
+        try {
+          persistLocation({
+            latitude: city.lat,
+            longitude: city.lon,
+            label: city.asciiname,
+            source: "city",
+          });
+        } catch {
+          showError("regionSaveFailed");
+        }
+      });
+      item.append(button);
+      cityResults.append(item);
+    }
+  };
+
+  citySearch.addEventListener("input", () => {
+    renderCityResults();
+  });
+
+  void readJson("cities.json").then((file) => {
+    cityCatalog = file.ok ? parseCities(file.payload) : [];
+    renderCityResults();
+  });
 
   locationButton.addEventListener("click", () => {
     openDialog();
@@ -2819,7 +3192,6 @@ export function createApp(options: AppOptions = {}): HTMLElement {
   desktopNav.append(...desktopButtons);
   panels.append(...panelElements);
 
-  const readJson = createLocalJsonReader();
   const satellitesPanel = panelElements.find((panel) => panel.id === "panel-satellites");
   const satellites = satellitesPanel ? bindSatellites(satellitesPanel, now, readJson) : null;
   const launchesPanel = panelElements.find((panel) => panel.id === "panel-launches");
@@ -3029,6 +3401,7 @@ export function createApp(options: AppOptions = {}): HTMLElement {
 
   const applyLocale = () => {
     document.documentElement.lang = locale;
+    syncOpenGraphLocale(locale);
     applyBoundCopy(root);
     markLanguageButton(languageButton);
     setLocationLabel();

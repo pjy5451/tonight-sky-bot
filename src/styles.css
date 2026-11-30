@@ -255,6 +255,23 @@ h1 {
   cursor: progress;
 }
 
+.city-search {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+}
+
+.city-search:focus-visible {
+  outline: 3px solid var(--amber);
+  outline-offset: 2px;
+}
+
 .region-list {
   display: flex;
   flex-direction: column;
@@ -565,6 +582,53 @@ h1 {
   display: none;
 }
 
+.iss-transit-list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.iss-transit-list:empty {
+  display: none;
+}
+
+.iss-transit-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.iss-transit-row:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.iss-transit-body {
+  min-width: 0;
+  color: var(--text);
+  font-size: 14px;
+}
+
+.iss-transit-time {
+  flex-shrink: 0;
+  color: var(--amber);
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+#iss-transit-empty {
+  margin: 0;
+}
+
+#iss-transit-empty[hidden] {
+  display: none;
+}
+
 .iss-pass-row {
   display: flex;
   justify-content: space-between;
@@ -801,6 +865,58 @@ h1 {
   font-size: 26px;
   line-height: 1.1;
   color: var(--text);
+}
+
+.desk-stat-value.is-amber {
+  color: var(--amber);
+}
+
+.conditions-card {
+  gap: 6px;
+}
+
+.conditions-rows[hidden],
+#conditions-error[hidden] {
+  display: none;
+}
+
+.conditions-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.conditions-row-label {
+  min-width: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.conditions-row-value {
+  flex-shrink: 0;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+
+.conditions-row-value.is-amber {
+  color: var(--amber);
+}
+
+.conditions-row-value.is-cyan {
+  color: var(--cyan);
+}
+
+#conditions-error {
+  overflow-wrap: anywhere;
+}
+
+.is-desktop .conditions-row-summary {
+  display: none;
 }
 
 .globe-card-head {
