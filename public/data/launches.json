@@ -1,36 +1,40 @@
 {
-  "fetched_at": "2026-12-04T07:52:03.113Z",
+  "fetched_at": "2026-12-04T20:45:14.834Z",
   "items": [
     {
       "id": "8bf5f61e-a7e1-41e6-aede-7b87e4beebab",
       "name": "Falcon 9 Block 5 | CHORUS",
       "net": "2026-12-04T12:55:00Z",
-      "status": "Go for Launch",
+      "status": "Launch Successful",
       "provider": "SpaceX",
       "rocket": "Falcon 9 Block 5",
       "pad": "Space Launch Complex 40",
       "location": "Cape Canaveral SFS, FL, USA",
       "webcast_urls": [
+        "https://www.youtube.com/watch?v=jH1r8hpNY78",
+        "https://www.youtube.com/watch?v=Mn8S3YsgJXU",
+        "https://www.youtube.com/watch?v=95gIKH_Bk4A",
         "https://x.com/i/broadcasts/2VNlrbYvYNmMgM"
       ]
     },
     {
       "id": "5591cfa3-6336-41ab-a37a-7c57aa28ab5f",
       "name": "Falcon 9 Block 5 | NROL-132",
-      "net": "2026-12-04T20:02:00Z",
+      "net": "2026-12-05T19:48:00Z",
       "status": "Go for Launch",
       "provider": "SpaceX",
       "rocket": "Falcon 9 Block 5",
       "pad": "Space Launch Complex 4E",
       "location": "Vandenberg SFB, CA, USA",
       "webcast_urls": [
+        "https://www.youtube.com/watch?v=ojZZHkUU55g",
         "https://x.com/i/broadcasts/2kEmZgyAnXEyJk"
       ]
     },
     {
       "id": "b0dc988c-ea4a-423f-81b6-6b0fbe7cc17c",
       "name": "Falcon 9 Block 5 | OneWeb 21",
-      "net": "2026-12-06T15:54:00Z",
+      "net": "2026-12-07T15:50:00Z",
       "status": "Go for Launch",
       "provider": "SpaceX",
       "rocket": "Falcon 9 Block 5",
@@ -39,6 +43,17 @@
       "webcast_urls": [
         "https://x.com/i/broadcasts/2OdEavMdqmBpqy"
       ]
+    },
+    {
+      "id": "269aaac7-1875-4fd8-88df-dadfdea16c50",
+      "name": "Long March 4B | Unknown Payload",
+      "net": "2026-12-09T23:25:00Z",
+      "status": "Go for Launch",
+      "provider": "China Aerospace Science and Technology Corporation",
+      "rocket": "Long March 4B",
+      "pad": "Launch Area 94 (SLS-2 / 603)",
+      "location": "Jiuquan Satellite Launch Center, People's Republic of China",
+      "webcast_urls": []
     },
     {
       "id": "5ce59e3a-c343-430f-ae4e-e608ba536754",
@@ -213,17 +228,6 @@
     {
       "id": "4541ce85-0e38-42ac-a9a0-20474bb5f2cd",
       "name": "Falcon 9 Block 5 | SDA Tranche 1 Transport Layer D",
-      "net": "2026-12-31T00:00:00Z",
-      "status": "To Be Determined",
-      "provider": "SpaceX",
-      "rocket": "Falcon 9 Block 5",
-      "pad": "Space Launch Complex 4E",
-      "location": "Vandenberg SFB, CA, USA",
-      "webcast_urls": []
-    },
-    {
-      "id": "c5783e2b-d458-4b99-9936-4043c236190b",
-      "name": "Falcon 9 Block 5 | SDA Tranche 1 Transport Layer F",
       "net": "2026-12-31T00:00:00Z",
       "status": "To Be Determined",
       "provider": "SpaceX",
