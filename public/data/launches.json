@@ -1,17 +1,18 @@
 {
-  "fetched_at": "2026-12-05T20:25:08.874Z",
+  "fetched_at": "2026-12-06T07:25:53.406Z",
   "items": [
     {
       "id": "5591cfa3-6336-41ab-a37a-7c57aa28ab5f",
       "name": "Falcon 9 Block 5 | NROL-132",
       "net": "2026-12-05T21:00:00Z",
-      "status": "Go for Launch",
+      "status": "Launch Successful",
       "provider": "SpaceX",
       "rocket": "Falcon 9 Block 5",
       "pad": "Space Launch Complex 4E",
       "location": "Vandenberg SFB, CA, USA",
       "webcast_urls": [
-        "https://www.youtube.com/watch?v=ojZZHkUU55g",
+        "https://www.youtube.com/watch?v=z-838WHey7A",
+        "https://www.youtube.com/watch?v=616dSPCHYio",
         "https://x.com/i/broadcasts/2kEmZgyAnXEyJk"
       ]
     },
